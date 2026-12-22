@@ -178,6 +178,10 @@ def main():
     tail = [(302, 834), (240, 792), (212, 714), (226, 650), (262, 620)]
     d.line(tail, fill=INK, width=48, joint="curve")
     d.line(tail, fill=ORANGE, width=38, joint="curve")
+    d.ellipse([238, 596, 286, 644], fill=INK)      # rounded tail tip
+    d.ellipse([243, 601, 281, 639], fill=ORANGE)
+    d.ellipse([278, 810, 326, 858], fill=INK)      # rounded hanging end
+    d.ellipse([283, 815, 321, 853], fill=ORANGE)
     for tx, ty in ((232, 752), (222, 694)):
         d.line([tx-16, ty+8, tx+16, ty-8], fill=ORANGE_D, width=10)
 
@@ -196,7 +200,6 @@ def main():
     d.polygon([(322, 630), (256, 570), (274, 630), (256, 690)], fill=TEAL, outline=INK)
     d.polygon([(398, 584), (438, 548), (452, 592)], fill=TEAL, outline=INK)  # top fin
     d.ellipse([302, 572, 488, 688], fill=(250, 190, 60), outline=INK, width=7)
-    d.ellipse([258, 604, 304, 652], fill=ORANGE_L, outline=INK, width=5)     # tail tip grip
     d.arc([398, 592, 452, 668], 100, 260, fill=ORANGE_D, width=6)            # gill
     d.ellipse([438, 598, 470, 630], fill=WHITE, outline=INK, width=4)        # eye
     d.ellipse([450, 607, 464, 621], fill=INK)
@@ -219,6 +222,11 @@ def main():
     for i, ly in enumerate((552, 572, 592)):
         d.line([706, ly, 740 - (i % 2) * 12, ly + 2], fill=(150, 150, 150), width=5)
 
+    # right arm from the shoulder, passing behind the till to the coffee paw
+    arm = [(608, 568), (688, 668), (740, 708)]
+    d.line(arm, fill=INK, width=46, joint="curve")
+    d.line(arm, fill=ORANGE, width=37, joint="curve")
+
     # till: dark screen, pale price readout, keypad grid below
     rr(d, [596, 592, 736, 724], 14, fill=(52, 58, 72), outline=INK, width=6)
     rr(d, [612, 606, 720, 664], 10, fill=(16, 30, 36), outline=INK, width=4)
@@ -236,9 +244,9 @@ def main():
     rr(d, [742, 632, 806, 718], 10, fill=WHITE, outline=INK, width=6)
     d.rectangle([742, 664, 806, 696], fill=(180, 110, 60))
     rr(d, [736, 616, 812, 640], 9, fill=(120, 80, 50), outline=INK, width=5)
-    # forearm along the counter top to a paw resting against the cup
-    d.line([648, 724, 732, 714], fill=INK, width=40)
-    d.line([648, 724, 732, 714], fill=ORANGE, width=31)
+    # wrist emerging from behind the till to a paw resting against the cup
+    d.line([728, 712, 748, 706], fill=INK, width=40)
+    d.line([728, 712, 748, 706], fill=ORANGE, width=31)
     d.ellipse([718, 682, 774, 730], fill=ORANGE, outline=INK, width=7)
     for dy in (-14, 4, 20):
         d.line([732, 706+dy, 756, 706+dy], fill=ORANGE_D, width=7)
