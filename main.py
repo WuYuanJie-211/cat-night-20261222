@@ -35,12 +35,15 @@ def shelf(d, x0, x1, seed):
     rng = random.Random(seed)
     # upright
     rr(d, [x0, 150, x1, 880], 18, fill=(255, 250, 235), outline=TEAL_D, width=8)
-    cols = [(235,70,80),(250,180,40),(60,170,90),(70,130,230),(170,90,210),
-            (245,110,160),(40,190,190),(250,120,60)]
+    cols = [(215,110,115),(235,185,95),(110,185,135),(115,155,215),
+            (185,135,205),(230,150,180),(95,195,190),(235,155,105)]
     for row in range(4):
         yb = 300 + row * 165          # shelf board y
         x = x0 + 18
         while x < x1 - 42:
+            if rng.random() < 0.14:   # occasional sold-out gap, breaks the grid
+                x += rng.choice([38, 52])
+                continue
             w = rng.choice([34, 40, 46, 52])
             h = rng.choice([82, 96, 110, 122])
             c = rng.choice(cols)
@@ -77,8 +80,12 @@ def main():
         x, y = rng.randint(345, 680), rng.randint(95, 520)
         r = rng.choice([3, 4, 5])
         d.ellipse([x-r, y-r, x+r, y+r], fill=(255, 240, 170))
-    d.ellipse([596, 118, 662, 184], fill=(255, 238, 170))          # moon
-    d.ellipse([620, 108, 676, 172], fill=NAVY)
+    # crescent moon as one polygon, so no mask spills past the arch
+    moon = [(620 + 34 * math.cos(math.radians(t)), 152 + 34 * math.sin(math.radians(t)))
+            for t in range(-82, -326, -6)]
+    moon += [(638 + 30 * math.cos(math.radians(t)), 144 + 30 * math.sin(math.radians(t)))
+             for t in range(68, 246, 6)]
+    d.polygon(moon, fill=(255, 238, 170))
     d.line([512, 70, 512, 560], fill=TEAL_D, width=8)
     d.line([322, 330, 702, 330], fill=TEAL_D, width=8)
 
@@ -108,10 +115,10 @@ def main():
     d.polygon([(430, 560), (594, 560), (630, 760), (394, 760)], fill=TEAL, outline=INK)
     d.line([430, 560, 512, 650], fill=TEAL_D, width=10)
     d.line([594, 560, 512, 650], fill=TEAL_D, width=10)
-    rr(d, [548, 618, 622, 656], 8, fill=WHITE, outline=INK, width=4)  # name tag
-    d.ellipse([564, 630, 584, 650], fill=ORANGE)
-    d.rectangle([590, 634, 614, 640], fill=TEAL_D)
-    d.rectangle([590, 644, 608, 650], fill=(160, 160, 160))
+    rr(d, [500, 618, 574, 656], 8, fill=WHITE, outline=INK, width=4)  # name tag
+    d.ellipse([516, 630, 536, 650], fill=ORANGE)
+    d.rectangle([542, 634, 566, 640], fill=TEAL_D)
+    d.rectangle([542, 644, 560, 650], fill=(160, 160, 160))
 
     # ears
     d.polygon([(382, 330), (408, 178), (500, 268)], fill=ORANGE, outline=INK)
@@ -144,70 +151,102 @@ def main():
         d.rectangle([ex-50, 362, ex+50, 404], fill=ORANGE)       # heavy lid
         d.line([ex-48, 404, ex+48, 404], fill=INK, width=8)
         d.arc([ex-40, 440, ex+40, 478], 20, 160, fill=ORANGE_D, width=5)  # eye bag
-    # brows, flat / unimpressed
-    d.line([392, 350, 484, 360], fill=INK, width=9)
-    d.line([632, 350, 540, 360], fill=INK, width=9)
+    # brows: soft raised arcs over the heavy lids, tired not angry
+    d.arc([398, 330, 482, 380], 195, 345, fill=INK, width=9)
+    d.arc([542, 330, 626, 380], 195, 345, fill=INK, width=9)
 
-    # nose + flat tired mouth
+    # nose + strained polite small smile
     d.polygon([(492, 482), (532, 482), (512, 506)], fill=(230, 90, 110), outline=INK)
-    d.line([512, 506, 512, 522], fill=INK, width=6)
-    d.line([476, 534, 548, 534], fill=INK, width=8)
+    d.line([512, 506, 512, 518], fill=INK, width=6)
+    d.arc([484, 508, 540, 550], 20, 160, fill=INK, width=7)
+    d.line([466, 526, 480, 534], fill=INK, width=6)
+    d.line([558, 526, 544, 534], fill=INK, width=6)
     # whiskers
     for s in (-1, 1):
         for dy, tilt in ((-18, -22), (6, 0), (30, 22)):
             d.line([512+s*70, 500+dy, 512+s*196, 500+dy+tilt], fill=(120, 100, 90), width=5)
 
     # ---- counter ----
-    rr(d, [238, 716, 786, 742], 12, fill=(255, 250, 235), outline=INK, width=6)
-    rr(d, [258, 742, 766, 972], 16, fill=TEAL, outline=TEAL_D, width=8)
-    for x in range(300, 740, 88):
+    rr(d, [218, 716, 822, 742], 12, fill=(255, 250, 235), outline=INK, width=6)
+    rr(d, [238, 742, 802, 972], 16, fill=TEAL, outline=TEAL_D, width=8)
+    for x in range(280, 760, 88):
         d.rectangle([x, 770, x+52, 940], outline=TEAL_L, width=6)
     rr(d, [438, 806, 586, 884], 14, fill=TEAL_D, outline=TEAL_L, width=5)
     d.text((512, 845), "24h", font=font(52), fill=(255, 230, 150), anchor="mm")
 
-    # left paw on scanner + snack being scanned
-    rr(d, [292, 648, 420, 722], 14, fill=(52, 58, 72), outline=INK, width=6)
-    rr(d, [312, 664, 400, 700], 8, fill=(255, 70, 70))
-    for i in range(3):
-        d.arc([330-i*16, 612-i*16, 382+i*16, 664+i*16], 200, 340, fill=(255, 90, 90), width=6)
-    d.ellipse([338, 612, 430, 684], fill=ORANGE, outline=INK, width=7)  # paw
-    for dx in (-26, 0, 26):
-        d.line([384+dx, 622, 384+dx, 646], fill=ORANGE_D, width=7)
-    rr(d, [252, 640, 316, 716], 8, fill=(250, 180, 40), outline=INK, width=5)  # crisp packet
-    d.ellipse([266, 656, 302, 692], fill=WHITE)
+    # tail curls round the counter end and grips the fish snack's fin
+    tail = [(302, 834), (240, 792), (212, 714), (226, 650), (262, 620)]
+    d.line(tail, fill=INK, width=48, joint="curve")
+    d.line(tail, fill=ORANGE, width=38, joint="curve")
+    for tx, ty in ((232, 752), (222, 694)):
+        d.line([tx-16, ty+8, tx+16, ty-8], fill=ORANGE_D, width=10)
 
-    # till with glowing screen (right)
-    rr(d, [618, 600, 756, 722], 14, fill=(52, 58, 72), outline=INK, width=6)
-    rr(d, [636, 618, 738, 682], 10, fill=(150, 255, 190), outline=INK, width=4)
-    d.text((687, 650), "3:00", font=font(40), fill=TEAL_D, anchor="mm")
-    for i in range(4):
-        rr(d, [640+i*28, 692, 660+i*28, 710], 4, fill=WHITE)
+    # big scanner with red glass, left of the till
+    rr(d, [285, 668, 465, 724], 14, fill=(52, 58, 72), outline=INK, width=6)
+    rr(d, [312, 680, 440, 710], 8, fill=(255, 60, 60), outline=INK, width=4)
+    d.line([328, 695, 424, 695], fill=(255, 190, 190), width=6)
+    # scan beam rising from the glass to the barcode
+    d.polygon([(360, 672), (442, 672), (452, 694), (350, 694)], fill=(255, 60, 60, 90))
 
-    # right paw holding coffee cup, in front of counter edge
-    rr(d, [640, 700, 716, 812], 12, fill=WHITE, outline=INK, width=6)
-    d.rectangle([640, 742, 716, 786], fill=(180, 110, 60))
-    rr(d, [632, 684, 724, 710], 10, fill=(120, 80, 50), outline=INK, width=5)
-    d.ellipse([596, 724, 676, 792], fill=ORANGE, outline=INK, width=7)  # paw gripping
-    for dy in (-18, 4, 26):
-        d.line([612, 758+dy, 640, 758+dy], fill=ORANGE_D, width=7)
-    for sx in (648, 710):  # steam curls at the screen edges, 3:00 stays readable
-        d.arc([sx-12, 626, sx+12, 660], 270, 90, fill=(130, 170, 185), width=6)
-        d.arc([sx-12, 598, sx+12, 632], 90, 270, fill=(130, 170, 185), width=6)
+    # forearm reaching in from the torso, behind the snack
+    d.line([392, 668, 360, 580], fill=INK, width=60)
+    d.line([392, 668, 360, 580], fill=ORANGE, width=50)
+
+    # oversized fish-shaped snack held barcode-down over the scanner
+    d.polygon([(322, 630), (256, 570), (274, 630), (256, 690)], fill=TEAL, outline=INK)
+    d.polygon([(398, 584), (438, 548), (452, 592)], fill=TEAL, outline=INK)  # top fin
+    d.ellipse([302, 572, 488, 688], fill=(250, 190, 60), outline=INK, width=7)
+    d.ellipse([258, 604, 304, 652], fill=ORANGE_L, outline=INK, width=5)     # tail tip grip
+    d.arc([398, 592, 452, 668], 100, 260, fill=ORANGE_D, width=6)            # gill
+    d.ellipse([438, 598, 470, 630], fill=WHITE, outline=INK, width=4)        # eye
+    d.ellipse([450, 607, 464, 621], fill=INK)
+    d.arc([452, 626, 486, 656], 300, 80, fill=INK, width=5)                  # fish mouth
+    # barcode patch on the belly, stripes facing the red glass
+    rr(d, [350, 628, 440, 674], 6, fill=WHITE, outline=INK, width=4)
+    bx = 360
+    for bw in (6, 3, 9, 3, 5, 10, 3, 6, 4, 8):
+        d.rectangle([bx, 636, bx+bw, 666], fill=INK)
+        bx += bw + 5
+
+    # enlarged paw on the fish's back, sliding it across the glass
+    d.ellipse([296, 518, 408, 596], fill=ORANGE, outline=INK, width=7)
+    for dx in (-34, 0, 34):
+        d.line([352+dx, 532, 352+dx, 566], fill=ORANGE_D, width=8)
+
+    # receipt paper poking out of the till top, behind the body
+    d.polygon([(692, 612), (700, 524), (752, 532), (748, 612)],
+              fill=WHITE, outline=INK)
+    for i, ly in enumerate((552, 572, 592)):
+        d.line([706, ly, 740 - (i % 2) * 12, ly + 2], fill=(150, 150, 150), width=5)
+
+    # till: dark screen, pale price readout, keypad grid below
+    rr(d, [596, 592, 736, 724], 14, fill=(52, 58, 72), outline=INK, width=6)
+    rr(d, [612, 606, 720, 664], 10, fill=(16, 30, 36), outline=INK, width=4)
+    d.text((666, 636), "$4.20", font=font(40), fill=(190, 255, 210), anchor="mm")
+    for row in range(2):
+        for col in range(4):
+            bx0, by0 = 614 + col * 27, 674 + row * 22
+            key = (255, 205, 60) if (row, col) == (1, 3) else (235, 240, 240)
+            rr(d, [bx0, by0, bx0 + 21, by0 + 16], 4, fill=key, outline=INK, width=3)
+
+    # coffee resting on the counter beside the till, steam clear of the screen
+    for sx in (766, 792):
+        d.arc([sx-11, 592, sx+11, 624], 270, 90, fill=(130, 170, 185), width=6)
+        d.arc([sx-11, 564, sx+11, 596], 90, 270, fill=(130, 170, 185), width=6)
+    rr(d, [742, 632, 806, 718], 10, fill=WHITE, outline=INK, width=6)
+    d.rectangle([742, 664, 806, 696], fill=(180, 110, 60))
+    rr(d, [736, 616, 812, 640], 9, fill=(120, 80, 50), outline=INK, width=5)
+    # forearm along the counter top to a paw resting against the cup
+    d.line([648, 724, 732, 714], fill=INK, width=40)
+    d.line([648, 724, 732, 714], fill=ORANGE, width=31)
+    d.ellipse([718, 682, 774, 730], fill=ORANGE, outline=INK, width=7)
+    for dy in (-14, 4, 20):
+        d.line([732, 706+dy, 756, 706+dy], fill=ORANGE_D, width=7)
 
     # comic detail: price sticker stuck on the left ear, unnoticed
     d.polygon([(372, 238), (428, 218), (442, 262), (386, 282)],
               fill=(255, 220, 70), outline=INK)
     d.ellipse([398, 240, 414, 256], fill=WHITE, outline=INK, width=3)
-    # sleepy Zzz drifting from the cap
-    d.text((658, 302), "z", font=font(44), fill=(255, 255, 255), anchor="mm")
-    d.text((686, 258), "Z", font=font(58), fill=(255, 255, 255), anchor="mm")
-    # striped tail curling round the left end of the counter
-    d.arc([196, 640, 330, 880], 90, 300, fill=ORANGE, width=42)
-    d.arc([196, 640, 330, 880], 90, 300, fill=INK, width=3)
-    for a in (150, 200, 250):
-        x = 263 + 67 * math.cos(math.radians(a)); y = 760 + 120 * math.sin(math.radians(a))
-        d.line([x-14, y, x+14, y], fill=ORANGE_D, width=9)
-    d.ellipse([238, 624, 292, 678], fill=ORANGE_L, outline=INK, width=5)  # tail tip
     # warm hanging lamps over the shelves
     for lx in (147, 877):
         d.line([lx, 0, lx, 74], fill=INK, width=5)
