@@ -13,9 +13,12 @@ paw, the wall clock shows 3:00, and a price sticker sits unnoticed on
 one ear. Shelves packed with colourful packets flank a dark night
 window with a crescent moon.
 
-The image is drawn entirely in code with Pillow — no external assets.
-It is rendered at 2x and downscaled for smooth edges, with a large
-high-contrast cat face that reads instantly at thumbnail size.
+The image is drawn entirely in code with a small pure-standard-library
+scanline rasterizer — no external assets, no third-party packages.
+It is rendered at 2x and box-downsampled for smooth edges, with a large
+high-contrast cat face that reads instantly at thumbnail size. The
+OPEN / 24h / $4.20 signs use a hand-drawn bitmap font, and the PNG is
+packed by hand with `zlib` + `struct`.
 
 ## How to run
 
@@ -24,7 +27,9 @@ python3 main.py
 ```
 
 Writes a deterministic 1024x1024 PNG to `/output/entry.png`
-(creating `/output` if needed, mode 0644, under 1 MiB).
-Requires Python 3 and Pillow. A system bold font is used for the small
-till/clock/sign details, with Pillow's built-in font as fallback.
-The program never writes into the repository and exits 0 on success.
+(or `$MAKEFUN_OUTPUT_DIR/entry.png` when that variable is set;
+creating the directory if needed, mode 0644, under 1 MiB).
+Requires only Python 3 — the standard library is enough, so it runs
+unchanged in a bare pinned interpreter image with no Pillow and no
+system fonts. The program never writes into the repository and
+exits 0 on success.

@@ -1,16 +1,22 @@
 #!/usr/bin/env python3
 """One Image: a cat working the night shift at a convenience store.
 
-Draws a 1024x1024 PNG to /output/entry.png using only Pillow.
-No external assets; everything is vector shapes drawn in code.
+Draws a 1024x1024 PNG to /output/entry.png (or $MAKEFUN_OUTPUT_DIR)
+using only the Python standard library: a small scanline rasterizer,
+a hand-drawn bitmap font for the three signs, and a hand-packed PNG
+encoder. No external assets; everything is vector shapes drawn in code.
+Rendered at 2x and box-downsampled for smooth edges.
 """
+import math
 import os
 import stat
-
-from PIL import Image, ImageDraw, ImageFont
+import struct
+import zlib
 
 SS = 2  # supersampling factor, downscaled at the end for smooth edges
 W = H = 1024
+SW = W * SS
+SH = H * SS
 
 # palette
 CREAM = (252, 240, 205)
@@ -28,55 +34,250 @@ RED = (232, 64, 64)
 YELLOW = (250, 190, 40)
 PINK = (244, 130, 160)
 
+# 6x8 bitmap glyphs for the only strings the picture needs.
+GLYPHS = {
+    "O": (".####.", "#....#", "#....#", "#....#",
+          "#....#", "#....#", "#....#", ".####."),
+    "P": ("#####.", "#....#", "#....#", "#####.",
+          "#.....", "#.....", "#.....", "#....."),
+    "E": ("######", "#.....", "#.....", "#####.",
+          "#.....", "#.....", "#.....", "######"),
+    "N": ("#....#", "##...#", "#.#..#", "#..#.#",
+          "#...##", "#....#", "#....#", "#....#"),
+    "2": (".####.", "#....#", ".....#", "....#.",
+          "...#..", "..#...", ".#....", "######"),
+    "4": ("....#.", "...##.", "..#.#.", ".#..#.",
+          "######", "....#.", "....#.", "....#."),
+    "h": ("#.....", "#.....", "#.....", "#####.",
+          "#....#", "#....#", "#....#", "#....#"),
+    "$": ("..#...", ".#####", "#.#...", ".###..",
+          "..#.#.", "#####.", "..#...", "..#..."),
+    ".": ("......", "......", "......", "......",
+          "......", "......", ".##...", ".##..."),
+    "0": (".####.", "#....#", "#....#", "#....#",
+          "#....#", "#....#", "#....#", ".####."),
+}
+# advance per glyph, in glyph-cell units (the dot is narrow)
+ADVANCE = {".": 3.5}
 
-def font(size):
-    for path in (
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
-        "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
-    ):
-        if os.path.exists(path):
-            return ImageFont.truetype(path, size * SS)
-    return ImageFont.load_default()
+
+def _px(v):
+    return int(round(v * SS))
 
 
 class Canvas:
+    """Tiny RGB rasterizer over a bytearray, coordinates in 1024 space."""
+
     def __init__(self):
-        self.img = Image.new("RGB", (W * SS, H * SS), CREAM)
-        self.d = ImageDraw.Draw(self.img)
+        self.pix = bytearray(bytes(CREAM) * (SW * SH))
+        self._cache = {}
 
-    def s(self, box):
-        return [v * SS for v in box]
+    # -- low level -----------------------------------------------------
+    def _span(self, y, x0, x1, color):
+        if y < 0 or y >= SH:
+            return
+        if x0 < 0:
+            x0 = 0
+        if x1 > SW:
+            x1 = SW
+        if x1 <= x0:
+            return
+        pat = self._cache.get(color)
+        if pat is None:
+            pat = self._cache[color] = bytes(color)
+        base = (y * SW + x0) * 3
+        self.pix[base:base + (x1 - x0) * 3] = pat * (x1 - x0)
 
-    def rr(self, box, radius, fill, outline=None, width=1):
-        self.d.rounded_rectangle(
-            self.s(box), radius=radius * SS, fill=fill,
-            outline=outline, width=width * SS if outline else 1)
+    def _fill_spans(self, spans, color):
+        for y, x0, x1 in spans:
+            self._span(y, x0, x1, color)
 
+    def _ring(self, outer, inner, color):
+        """Paint outer spans minus inner spans, row by row."""
+        inner_by_y = {y: (x0, x1) for y, x0, x1 in inner}
+        for y, x0, x1 in outer:
+            hole = inner_by_y.get(y)
+            if hole is None:
+                self._span(y, x0, x1, color)
+            else:
+                self._span(y, x0, hole[0], color)
+                self._span(y, hole[1], x1, color)
+
+    # -- span generators (supersampled pixel coords) -------------------
+    @staticmethod
+    def _rect_spans(x0, y0, x1, y1):
+        return [(y, x0, x1) for y in range(y0, y1)]
+
+    @staticmethod
+    def _ell_spans(x0, y0, x1, y1):
+        cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
+        rx, ry = (x1 - x0) / 2.0, (y1 - y0) / 2.0
+        if rx <= 0 or ry <= 0:
+            return []
+        spans = []
+        for y in range(y0, y1):
+            dy = (y + 0.5 - cy) / ry
+            if -1.0 < dy < 1.0:
+                dx = rx * math.sqrt(1.0 - dy * dy)
+                spans.append((y, int(math.floor(cx - dx)),
+                              int(math.ceil(cx + dx))))
+        return spans
+
+    @staticmethod
+    def _rr_spans(x0, y0, x1, y1, r):
+        r = max(0.0, min(r, (x1 - x0) / 2.0, (y1 - y0) / 2.0))
+        spans = []
+        for y in range(y0, y1):
+            if y < y0 + r:
+                dy = (y0 + r) - (y + 0.5)
+            elif y >= y1 - r:
+                dy = (y + 0.5) - (y1 - r)
+            else:
+                dy = 0.0
+            inset = r - math.sqrt(max(0.0, r * r - dy * dy)) if dy else 0.0
+            spans.append((y, int(math.floor(x0 + inset)),
+                          int(math.ceil(x1 - inset))))
+        return spans
+
+    def _shape(self, spans_fn, box, fill, outline, width, shrink):
+        x0, y0, x1, y1 = (_px(box[0]), _px(box[1]),
+                          _px(box[2]), _px(box[3]))
+        outer = spans_fn(x0, y0, x1, y1)
+        if fill is not None:
+            self._fill_spans(outer, fill)
+        if outline is not None:
+            wpx = max(1, _px(width))
+            inner = shrink(x0, y0, x1, y1, wpx)
+            self._ring(outer, inner, outline)
+
+    # -- public drawing API (1024-space coords) ------------------------
     def rect(self, box, fill, outline=None, width=1):
-        self.d.rectangle(self.s(box), fill=fill, outline=outline,
-                         width=width * SS if outline else 1)
+        self._shape(self._rect_spans, box, fill, outline, width,
+                    lambda x0, y0, x1, y1, w: self._rect_spans(
+                        x0 + w, y0 + w, x1 - w, y1 - w))
 
     def ell(self, box, fill, outline=None, width=1):
-        self.d.ellipse(self.s(box), fill=fill, outline=outline,
-                       width=width * SS if outline else 1)
+        self._shape(self._ell_spans, box, fill, outline, width,
+                    lambda x0, y0, x1, y1, w: self._ell_spans(
+                        x0 + w, y0 + w, x1 - w, y1 - w))
+
+    def rr(self, box, radius, fill, outline=None, width=1):
+        r = radius * SS
+        self._shape(lambda x0, y0, x1, y1: self._rr_spans(x0, y0, x1, y1, r),
+                    box, fill, outline, width,
+                    lambda x0, y0, x1, y1, w: self._rr_spans(
+                        x0 + w, y0 + w, x1 - w, y1 - w, max(0.0, r - w)))
 
     def line(self, pts, fill, width=4):
-        self.d.line([(x * SS, y * SS) for x, y in pts], fill=fill,
-                    width=width * SS, joint="curve")
+        """Thick polyline: each segment painted as a capsule."""
+        r = width * SS / 2.0
+        r2 = r * r
+        sp = [(x * SS, y * SS) for x, y in pts]
+        for (ax, ay), (bx, by) in zip(sp, sp[1:]):
+            dx, dy = bx - ax, by - ay
+            len2 = dx * dx + dy * dy
+            x_lo = max(0, int(math.floor(min(ax, bx) - r)))
+            x_hi = min(SW - 1, int(math.ceil(max(ax, bx) + r)))
+            y_lo = max(0, int(math.floor(min(ay, by) - r)))
+            y_hi = min(SH - 1, int(math.ceil(max(ay, by) + r)))
+            for y in range(y_lo, y_hi + 1):
+                py = y + 0.5
+                run_start = None
+                for x in range(x_lo, x_hi + 2):
+                    inside = False
+                    if x <= x_hi:
+                        px = x + 0.5
+                        if len2 == 0:
+                            qx, qy = ax, ay
+                        else:
+                            t = ((px - ax) * dx + (py - ay) * dy) / len2
+                            t = 0.0 if t < 0.0 else (1.0 if t > 1.0 else t)
+                            qx, qy = ax + t * dx, ay + t * dy
+                        ex, ey = px - qx, py - qy
+                        inside = ex * ex + ey * ey <= r2
+                    if inside and run_start is None:
+                        run_start = x
+                    elif not inside and run_start is not None:
+                        self._span(y, run_start, x, fill)
+                        run_start = None
 
     def poly(self, pts, fill, outline=None, width=1):
-        p = [(x * SS, y * SS) for x, y in pts]
-        self.d.polygon(p, fill=fill)
-        if outline:
-            self.d.line(p + [p[0]], fill=outline, width=width * SS, joint="curve")
+        if fill is not None:
+            sp = [(x * SS, y * SS) for x, y in pts]
+            ys = [p[1] for p in sp]
+            for y in range(max(0, int(math.floor(min(ys)))),
+                           min(SH, int(math.ceil(max(ys))))):
+                py = y + 0.5
+                hits = []
+                for (ax, ay), (bx, by) in zip(sp, sp[1:] + sp[:1]):
+                    if (ay <= py < by) or (by <= py < ay):
+                        hits.append(ax + (py - ay) * (bx - ax) / (by - ay))
+                hits.sort()
+                for i in range(0, len(hits) - 1, 2):
+                    self._span(y, int(math.floor(hits[i])),
+                               int(math.ceil(hits[i + 1])), fill)
+        if outline is not None:
+            self.line(list(pts) + [pts[0]], outline, width)
+
+    def _arc_pts(self, box, start, end):
+        cx, cy = (box[0] + box[2]) / 2.0, (box[1] + box[3]) / 2.0
+        rx, ry = (box[2] - box[0]) / 2.0, (box[3] - box[1]) / 2.0
+        steps = max(4, int(abs(end - start) / 3.0))
+        return [(cx + rx * math.cos(math.radians(start +
+                                                  (end - start) * i / steps)),
+                 cy + ry * math.sin(math.radians(start +
+                                                  (end - start) * i / steps)))
+                for i in range(steps + 1)]
 
     def arc(self, box, start, end, fill, width=4):
-        self.d.arc(self.s(box), start, end, fill=fill, width=width * SS)
+        self.line(self._arc_pts(box, start, end), fill, width)
+
+    def pieslice(self, box, start, end, fill, outline=None, width=1):
+        cx, cy = (box[0] + box[2]) / 2.0, (box[1] + box[3]) / 2.0
+        pts = self._arc_pts(box, start, end)
+        if fill is not None:
+            self.poly([(cx, cy)] + pts, fill)
+        if outline is not None:
+            self.line(pts, outline, width)
+            self.line([(cx, cy), pts[0]], outline, width)
+            self.line([(cx, cy), pts[-1]], outline, width)
 
     def text(self, cx, cy, s, size, fill):
-        f = font(size)
-        self.d.text((cx * SS, cy * SS), s, font=f, fill=fill, anchor="mm")
+        unit = size / 11.5
+        total = sum(ADVANCE.get(ch, 7.0) for ch in s) - 1.0
+        x = cx - total * unit / 2.0
+        y = cy - 4.0 * unit
+        cell = unit * 1.25  # overlap cells a little for a bold stroke
+        for ch in s:
+            glyph = GLYPHS[ch]
+            for row, line in enumerate(glyph):
+                for col, mark in enumerate(line):
+                    if mark == "#":
+                        gx = x + col * unit
+                        gy = y + row * unit
+                        self.rect([gx, gy, gx + cell, gy + cell], fill)
+            x += ADVANCE.get(ch, 7.0) * unit
+
+    # byte offsets of the left pixel of each horizontal pair, per channel
+    _PAIR_IDX = [6 * x + ch for x in range(W) for ch in range(3)]
+
+    def finish(self):
+        """Box-downsample the supersampled buffer to 1024x1024 RGB bytes.
+
+        Each output byte averages the 2x2 block of supersampled bytes at
+        (2x, 2y), (2x+1, 2y), (2x, 2y+1), (2x+1, 2y+1) for its channel.
+        """
+        stride = SW * 3
+        mv = memoryview(self.pix)
+        out = bytearray(W * H * 3)
+        idx = self._PAIR_IDX
+        for oy in range(H):
+            r0 = mv[oy * 2 * stride:(oy * 2 + 1) * stride]
+            r1 = mv[(oy * 2 + 1) * stride:(oy * 2 + 2) * stride]
+            row = bytes((r0[i] + r0[i + 3] + r1[i] + r1[i + 3] + 2) // 4
+                        for i in idx)
+            out[oy * W * 3:(oy + 1) * W * 3] = row
+        return bytes(out)
 
 
 def draw_shelf(c, x0, seed):
@@ -104,7 +305,6 @@ def draw_shelf(c, x0, seed):
 
 def draw():
     c = Canvas()
-    d = c.d
 
     # wall + floor
     c.rect([0, 0, W, 862], CREAM)
@@ -147,7 +347,6 @@ def draw():
     # wall clock showing 3:00
     c.ell([296, 96, 392, 192], WHITE, TEAL_D, 7)
     for ang in range(0, 360, 30):
-        import math
         r1, r2 = 36, 42
         cx, cy = 344, 144
         c.line([(cx + r1 * math.cos(math.radians(ang)),
@@ -184,9 +383,7 @@ def draw():
     # muzzle
     c.ell([424, 428, 600, 562], MUZZLE)
     # teal cap
-    c.pieslice = None
-    d.pieslice(c.s([356, 168, 668, 420]), 180, 360, fill=TEAL,
-               outline=INK, width=6 * SS)
+    c.pieslice([356, 168, 668, 420], 180, 360, TEAL, INK, 6)
     c.rr([452, 282, 572, 318], 18, TEAL_D, INK, 5)   # cap brim
     c.ell([492, 210, 532, 250], YELLOW, INK, 4)      # cap badge
     # price sticker stuck unnoticed on left ear
@@ -275,14 +472,30 @@ def draw():
     for tx in (732, 752):
         c.line([(tx, 684), (tx, 704)], ORANGE_D, 5)
 
-    return c.img.resize((W, H), Image.LANCZOS)
+    return c.finish()
+
+
+def _chunk(tag, data):
+    return (struct.pack(">I", len(data)) + tag + data +
+            struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF))
+
+
+def encode_png(rgb):
+    stride = W * 3
+    raw = b"".join(b"\x00" + rgb[y * stride:(y + 1) * stride]
+                   for y in range(H))
+    ihdr = struct.pack(">IIBBBBB", W, H, 8, 2, 0, 0, 0)
+    return (b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", ihdr) +
+            _chunk(b"IDAT", zlib.compress(raw, 9)) + _chunk(b"IEND", b""))
 
 
 def main():
-    img = draw()
-    os.makedirs("/output", exist_ok=True)
-    path = "/output/entry.png"
-    img.save(path, format="PNG", optimize=True)
+    png = encode_png(draw())
+    out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR") or "/output"
+    os.makedirs(out_dir, exist_ok=True)
+    path = os.path.join(out_dir, "entry.png")
+    with open(path, "wb") as fh:
+        fh.write(png)
     os.chmod(path, stat.S_IRUSR | stat.S_IWUSR | stat.S_IRGRP | stat.S_IROTH)
 
 
