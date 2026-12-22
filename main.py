@@ -264,6 +264,7 @@ def main():
 
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     img.save(OUT, "PNG")
+    os.chmod(OUT, 0o644)
     print(OUT, img.size, os.path.getsize(OUT))
 
 if __name__ == "__main__":
